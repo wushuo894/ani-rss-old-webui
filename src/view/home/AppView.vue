@@ -177,10 +177,11 @@ onMounted(() => {
   initLayout()
   selectChange()
 
-  http.about()
+  http.checkUpdate()
       .then(res => {
         about.value = res.data
       })
+      .catch(() => {})
 })
 </script>
 

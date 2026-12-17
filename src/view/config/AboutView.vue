@@ -5,10 +5,11 @@
       <div>
         <h1>ANI-RSS</h1>
         <el-tooltip
-            :content="`${props.config.gitInfo.branch} ${props.config.gitInfo.shortCommitId}`"
+            :content="buildIdentity"
+            :disabled="!buildIdentity"
             placement="right">
           <el-text class="mx-1 cursor-pointer" size="small">
-            &nbsp;v{{ props.config.version }}
+            &nbsp;v{{ about.version || '—' }}
           </el-text>
         </el-tooltip>
       </div>
@@ -42,8 +43,8 @@
         </template>
       </PopconfirmView>
       <div class="about-action-spacer"></div>
-      <el-badge :hidden="!about.update" class="item" value="new">
-        <el-button :loading="about.version.length < 1" bg icon="Top" text type="success" @click="dialogVisible = true">
+      <el-badge :hidden="!updateInfo?.update" class="item" value="new">
+        <el-button :loading="updateChecking" bg icon="Top" text type="success" @click="dialogVisible = true">
           更新
         </el-button>
       </el-badge>
@@ -51,23 +52,23 @@
   </div>
   <el-dialog v-if="dialogVisible" v-model="dialogVisible" align-center center title="版本更新"
              class="about-dialog">
-    <div v-if="about.update">
+    <div v-if="updateInfo?.update">
       <el-form @submit.prevent label-width="auto">
         <el-form-item label="版本号">
-          <el-link type="default" :href="`https://github.com/wushuo894/ani-rss/releases/tag/v${about.latest}`"
+          <el-link type="default" :href="`https://github.com/wushuo894/ani-rss/releases/tag/v${updateInfo.latest}`"
                    target="_blank">
-            {{ about.latest }}
+            {{ updateInfo.latest }}
           </el-link>
         </el-form-item>
         <el-form-item label="发布时间">
-          {{ about.date }}
+          {{ updateInfo.date }}
         </el-form-item>
         <el-form-item label="大小">
-          {{ about['formatSize'] }}
+          {{ updateInfo.formatSize }}
         </el-form-item>
         <el-form-item label="更新内容">
           <el-scrollbar class="about-scrollbar" :always="true">
-            <div class="markdown-body about-markdown" v-html="md.render(about.markdownBody)"></div>
+            <div class="markdown-body about-markdown" v-html="md.render(updateInfo.markdownBody || '')"></div>
             <el-alert
                 show-icon
                 :closable="false"
@@ -80,7 +81,7 @@
       </el-form>
     </div>
     <div v-else>
-      <el-empty description="无更新"></el-empty>
+      <el-empty :description="updateInfo ? '无更新' : '检查更新失败'"></el-empty>
     </div>
     <div class="flex about-dialog-footer">
       <el-button bg text icon="Tickets"
@@ -89,7 +90,7 @@
         更新历史
       </el-button>
       <div>
-        <el-button :disabled="!about.update" bg text icon="Check"
+        <el-button :disabled="!updateInfo?.update" bg text icon="Check"
                    type="success" @click="update">
           开始更新
         </el-button>
@@ -100,7 +101,7 @@
 </template>
 
 <script setup>
-import {onMounted, ref} from "vue";
+import {computed, onMounted, ref} from "vue";
 import {ElMessage, ElText} from "element-plus";
 import PopconfirmView from "@/view/custom/PopconfirmView.vue";
 import {Book, Github, Telegram} from "@vicons/fa";
@@ -131,7 +132,8 @@ const actionLoading = ref(false)
 
 const stop = (status) => {
   actionLoading.value = true
-  http.stop(status)
+  const action = status === 0 ? http.restart : http.shutdown
+  action()
       .then(res => {
         ElMessage.success(res.message)
         setTimeout(() => {
@@ -152,6 +154,10 @@ const update = async () => {
   actionLoading.value = true
   http.update()
       .then(async res => {
+        if (res.message?.startsWith('更新失败')) {
+          ElMessage.error(res.message)
+          return
+        }
         ElMessage.success(res.message)
         for (let i = 0; i < 24; i++) {
           await sleep(5000)
@@ -172,18 +178,33 @@ const update = async () => {
       })
 }
 
-const about = ref({
-  'version': '',
-  'latest': '',
-  'update': false,
-  'markdownBody': ''
+const about = ref({})
+const updateInfo = ref(null)
+const updateChecking = ref(false)
+const buildIdentity = computed(() => {
+  const git = about.value.gitInfo ?? props.config?.gitInfo
+  return [git?.branch, git?.shortCommitId].filter(Boolean).join(' ')
 })
+
+/** 页面加载时查询一次，弹窗复用这次结果。 */
+const loadUpdateInfo = async () => {
+  updateChecking.value = true
+  try {
+    updateInfo.value = (await http.checkUpdate()).data
+  } catch {
+    updateInfo.value = null
+  } finally {
+    updateChecking.value = false
+  }
+}
 
 onMounted(() => {
   http.about()
       .then(res => {
         about.value = res.data
       })
+      .catch(() => {})
+  loadUpdateInfo()
 })
 
 let logout = () => {
